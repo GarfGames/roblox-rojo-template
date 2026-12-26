@@ -52,17 +52,15 @@ check_target() {
 # --- lint gate --------------------------------------------------------------
 
 if [ "$RUN_LINT" = 1 ]; then
-  echo "==> stylua --check"
-  stylua --check src/ || die "stylua found unformatted files (run: stylua src/)"
-  echo "==> selene"
-  # selene exits nonzero on warnings too; only errors should block a publish.
-  SELENE_OUT=$(selene src/ 2>&1) || true
-  ERRORS=$(printf '%s\n' "$SELENE_OUT" | awk '/^[0-9]+ (parse )?errors$/ { e += $1 } END { print e + 0 }')
-  if [ "${ERRORS:-0}" != "0" ]; then
-    printf '%s\n' "$SELENE_OUT" >&2
-    die "selene found ${ERRORS} error(s)"
+  # New games start with empty Rojo service folders.
+  if [ -n "$(find src -type f \( -name '*.luau' -o -name '*.lua' \) -print -quit)" ]; then
+    echo "==> stylua --check"
+    stylua --check src/ || die "stylua found unformatted files (run: stylua src/)"
+    echo "==> selene"
+    selene --allow-warnings src/ || die "selene failed"
+  else
+    echo "==> No Luau source files to lint"
   fi
-  printf '    %s\n' "$(printf '%s' "$SELENE_OUT" | grep -c '^warning' | tr -d ' ') warning(s), 0 errors"
 fi
 
 # --- build ------------------------------------------------------------------
@@ -72,11 +70,13 @@ OUT="${PLACE_FILE:-build/place.rbxl}"
 echo "==> rojo build"
 rojo build default.project.json -o "$OUT"
 SIZE=$(wc -c < "$OUT" | tr -d ' ')
-[ "$SIZE" -gt 10000 ] || die "built place is suspiciously small (${SIZE} bytes)"
+[ "$SIZE" -gt 0 ] || die "built place is empty"
 echo "    $OUT (${SIZE} bytes)"
 
 [ "$BUILD_ONLY" = 1 ] && exit 0
 
+# Small templates are valid local builds. Keep the size guard for all uploads.
+[ "$SIZE" -gt 10000 ] || die "built place is suspiciously small (${SIZE} bytes)"
 check_target
 
 # --- credentials ------------------------------------------------------------
